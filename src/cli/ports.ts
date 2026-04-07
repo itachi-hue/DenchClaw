@@ -10,6 +10,44 @@ export type ForceFreePortResult = {
   escalatedToSigkill: boolean;
 };
 
+function listPortListenersWindows(port: number): PortProcess[] {
+  try {
+    const out = execFileSync("netstat", ["-ano", "-p", "tcp"], {
+      encoding: "utf-8",
+      windowsHide: true,
+    });
+    const seen = new Set<number>();
+    const results: PortProcess[] = [];
+    for (const line of out.split(/\r?\n/)) {
+      if (!line.includes("LISTENING")) {
+        continue;
+      }
+      const parts = line.trim().split(/\s+/);
+      if (parts.length < 4) {
+        continue;
+      }
+      const local = parts[1] ?? "";
+      const portMatch = local.match(/:(\d+)$/u);
+      if (!portMatch || Number.parseInt(portMatch[1], 10) !== port) {
+        continue;
+      }
+      const pid = Number.parseInt(parts[parts.length - 1] ?? "", 10);
+      if (!Number.isFinite(pid) || pid <= 0 || seen.has(pid)) {
+        continue;
+      }
+      seen.add(pid);
+      results.push({ pid });
+    }
+    return results;
+  } catch (err: unknown) {
+    const code = (err as { code?: string }).code;
+    if (code === "ENOENT") {
+      throw new Error("netstat not found; required for Windows port inspection", { cause: err });
+    }
+    throw err instanceof Error ? err : new Error(String(err));
+  }
+}
+
 export function parseLsofOutput(output: string): PortProcess[] {
   const lines = output.split(/\r?\n/).filter(Boolean);
   const results: PortProcess[] = [];
@@ -31,6 +69,9 @@ export function parseLsofOutput(output: string): PortProcess[] {
 }
 
 export function listPortListeners(port: number): PortProcess[] {
+  if (process.platform === "win32") {
+    return listPortListenersWindows(port);
+  }
   try {
     const lsof = resolveLsofCommandSync();
     const out = execFileSync(lsof, ["-nP", `-iTCP:${port}`, "-sTCP:LISTEN", "-FpFc"], {

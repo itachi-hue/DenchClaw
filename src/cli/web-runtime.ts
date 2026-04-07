@@ -483,12 +483,20 @@ export function inspectWebPortListeners(port: number, stateDir: string): WebPort
   }
   const listeners = listPortListeners(port);
   const managedRuntimeAppDir = resolveManagedWebRuntimeAppDir(stateDir);
+  const managedMeta = readManagedWebRuntimeProcess(stateDir);
   return listeners.map((listener) => {
     const cwd = resolveProcessCwd(listener.pid);
-    const ownership = classifyWebPortListener({
+    let ownership = classifyWebPortListener({
       cwd,
       managedRuntimeAppDir,
     });
+    if (
+      process.platform === "win32" &&
+      typeof managedMeta?.pid === "number" &&
+      managedMeta.pid === listener.pid
+    ) {
+      ownership = "managed";
+    }
     return {
       ...listener,
       cwd,
