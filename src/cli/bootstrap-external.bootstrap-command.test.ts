@@ -57,8 +57,21 @@ vi.mock("./web-runtime.js", async (importOriginal) => {
 type SpawnCall = {
   command: string;
   args: string[];
-  options?: { stdio?: unknown; env?: NodeJS.ProcessEnv };
+  options?: { stdio?: unknown; env?: NodeJS.ProcessEnv; shell?: boolean };
 };
+
+/** Windows uses `npm.cmd` / `openclaw.cmd`; tests assert stable command names. */
+function normalizeBootstrapTestSpawnCommand(command: string): string {
+  const base = path.basename(String(command));
+  const lower = base.toLowerCase();
+  if (lower === "npm.cmd" || lower === "npm") {
+    return "npm";
+  }
+  if (lower === "openclaw.cmd" || lower === "openclaw") {
+    return "openclaw";
+  }
+  return String(command);
+}
 
 function createWebProfilesResponse(params?: {
   status?: number;
@@ -295,17 +308,18 @@ describe("bootstrapCommand always-onboard behavior", () => {
     spawnMock.mockImplementation((command, args = [], options) => {
       const commandString = String(command);
       const argList = Array.isArray(args) ? args.map(String) : [];
+      const cmd = normalizeBootstrapTestSpawnCommand(commandString);
       spawnCalls.push({
-        command: commandString,
+        command: cmd,
         args: argList,
-        options: options as { stdio?: unknown } | undefined,
+        options: options as { stdio?: unknown; shell?: boolean } | undefined,
       });
 
-      if (commandString === "openclaw" && argList[0] === "--version") {
+      if (cmd === "openclaw" && argList[0] === "--version") {
         return createMockChild({ code: 0, stdout: "2026.3.1\n" }) as never;
       }
       if (
-        commandString === "npm" &&
+        cmd === "npm" &&
         argList.includes("ls") &&
         argList.includes("-g") &&
         argList.includes("openclaw")
@@ -319,20 +333,20 @@ describe("bootstrapCommand always-onboard behavior", () => {
             : '{"dependencies":{"openclaw":{"version":"2026.3.1"}}}',
         }) as never;
       }
-      if (commandString === "npm" && argList.includes("prefix") && argList.includes("-g")) {
+      if (cmd === "npm" && argList.includes("prefix") && argList.includes("-g")) {
         return createMockChild({
           code: 0,
           stdout: `${path.join(stateDir, "npm-global")}\n`,
         }) as never;
       }
-      if (commandString === "npm" && argList.includes("install") && argList.includes("-g")) {
+      if (cmd === "npm" && argList.includes("install") && argList.includes("-g")) {
         return createMockChild({ code: 0, stdout: "installed\n" }) as never;
       }
-      if ((commandString === "which" || commandString === "where") && argList[0] === "openclaw") {
+      if ((cmd === "which" || cmd === "where") && argList[0] === "openclaw") {
         return createMockChild({ code: 0, stdout: "/usr/local/bin/openclaw\n" }) as never;
       }
       if (
-        commandString === "openclaw" &&
+        cmd === "openclaw" &&
         argList.includes("config") &&
         argList.includes("get") &&
         argList.includes("gateway.mode")
@@ -340,7 +354,7 @@ describe("bootstrapCommand always-onboard behavior", () => {
         return createMockChild({ code: 0, stdout: gatewayModeConfigValue }) as never;
       }
       if (
-        commandString === "openclaw" &&
+        cmd === "openclaw" &&
         argList.includes("config") &&
         argList.includes("set") &&
         argList.includes("gateway.mode")
@@ -348,19 +362,19 @@ describe("bootstrapCommand always-onboard behavior", () => {
         gatewayModeConfigValue = `${argList.at(-1) ?? ""}\n`;
         return createMockChild({ code: 0, stdout: "ok\n" }) as never;
       }
-      if (commandString === "openclaw" && argList.includes("onboard")) {
+      if (cmd === "openclaw" && argList.includes("onboard")) {
         if (driftGatewayModeAfterOnboard) {
           gatewayModeConfigValue = "remote\n";
         }
         return createMockChild({ code: 0, stdout: "ok\n" }) as never;
       }
-      if (commandString === "openclaw" && argList.includes("devices") && argList.includes("list")) {
+      if (cmd === "openclaw" && argList.includes("devices") && argList.includes("list")) {
         return createMockChild({
           code: 0,
           stdout: `${JSON.stringify({ pending: pendingDeviceRequests, paired: pairedDevices })}\n`,
         }) as never;
       }
-      if (commandString === "openclaw" && argList.includes("devices") && argList.includes("approve")) {
+      if (cmd === "openclaw" && argList.includes("devices") && argList.includes("approve")) {
         const requestId = argList.at(-1) ?? "";
         const match = pendingDeviceRequests.find((entry) => entry.requestId === requestId);
         if (!match) {
@@ -384,7 +398,7 @@ describe("bootstrapCommand always-onboard behavior", () => {
         }) as never;
       }
       if (
-        commandString === "openclaw" &&
+        cmd === "openclaw" &&
         argList.includes("config") &&
         argList.includes("set")
       ) {
@@ -396,7 +410,7 @@ describe("bootstrapCommand always-onboard behavior", () => {
         }
         return createMockChild({ code: 0, stdout: "ok\n" }) as never;
       }
-      if (commandString === "openclaw" && argList.includes("health")) {
+      if (cmd === "openclaw" && argList.includes("health")) {
         healthCallCount += 1;
         if (alwaysHealthFail || healthCallCount <= healthFailuresBeforeSuccess) {
           return createMockChild({

@@ -268,6 +268,8 @@ async function runCommandWithTimeout(
       cwd: options.cwd,
       env: options.env ?? process.env,
       stdio,
+      // Windows `.cmd` shims (npm, openclaw, etc.) require a shell; raw spawn returns EINVAL.
+      ...(process.platform === "win32" ? { shell: true } : {}),
     });
     let stdout = "";
     let stderr = "";
